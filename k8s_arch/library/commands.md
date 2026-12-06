@@ -14,7 +14,10 @@ tags: #tools_utils
 - [Kube Aliases `kuberc`](#kube-aliases-kuberc)
 - [Kube Namepsace `kubens`](#kube-namepsace-kubens)
 - [Kube Context `kubectx`](#kube-context-kubectx)
-- [Cluster Maintenance](#cluster-maintenance)
+- [Cluster Management](#cluster-management)
+  - [Cluster Discovery](#cluster-discovery)
+    - [Controlplane Discovery](#controlplane-discovery)
+    - [Dataplane Discovery](#dataplane-discovery)
   - [Component and Node Management](#component-and-node-management)
   - [Cluster Upgrade](#cluster-upgrade)
   - [ETCD](#etcd)
@@ -292,7 +295,163 @@ kubectl config use-context kubeadmin@kubeplayground
 
 ---
 
-## Cluster Maintenance
+## Cluster Management
+
+### Cluster Discovery
+
+#### Controlplane Discovery
+
+```bash
+# Get all nodes in the cluster
+kubectl get nodes -o wide         # nodes
+```
+
+**Controle plane**
+
+```bash
+# Get control plane pods
+kubectl get pods -n kube-system   # control-plane-pods
+
+# Get control plane component pods specifically
+kubectl get pods -n kube-system -l component=kube-apiserver          # kube-apiserver-pod
+kubectl get pods -n kube-system -l component=kube-controller-manager # kube-controller-manager-pod
+kubectl get pods -n kube-system -l component=kube-scheduler          # kube-scheduler-pod
+kubectl get pods -n kube-system -l component=etcd                    # etcd-pod
+
+# Describe control plane component pods to see their configuration
+kubectl describe pod -n kube-system -l component=kube-apiserver          # kube-apiserver-pod-config
+kubectl describe pod -n kube-system -l component=kube-controller-manager # kube-controller-manager-pod-config
+kubectl describe pod -n kube-system -l component=kube-scheduler          # kube-scheduler-pod-config
+kubectl describe pod -n kube-system -l component=etcd                    # etcd-pod-config
+```
+
+**Components overview**
+
+```bash
+# View static pod manifests on the control plane node
+ls -la /etc/kubernetes/manifests/                          # static-pod-manifests
+cat /etc/kubernetes/manifests/kube-apiserver.yaml          # kube-apiserver-manifest
+cat /etc/kubernetes/manifests/kube-controller-manager.yaml # kube-controller-manager-manifest
+cat /etc/kubernetes/manifests/kube-scheduler.yaml          # kube-scheduler-manifest
+cat /etc/kubernetes/manifests/etcd.yaml                    # etcd-manifest
+
+# View component logs
+kubectl logs -n kube-system -l component=kube-apiserver           # kube-apiserver-logs
+kubectl logs -n kube-system -l component=kube-controller-manager  # kube-controller-manager-logs
+kubectl logs -n kube-system -l component=kube-scheduler           # kube-scheduler-logs
+kubectl logs -n kube-system -l component=etcd                     # etcd-logs
+
+# View kubeconfig files
+ls -la /etc/kubernetes/                      # kubeconfig-files
+cat /etc/kubernetes/admin.conf               # admin-kubeconfig
+cat /etc/kubernetes/controller-manager.conf  # controller-manager-kubeconfig
+cat /etc/kubernetes/scheduler.conf           # scheduler-kubeconfig
+```
+
+**Components infra**
+
+```bash
+# Check systemd services (if not using static pods)
+systemctl status kube-apiserver          # kube-apiserver-service
+systemctl status kube-controller-manager # kube-controller-manager-service
+systemctl status kube-scheduler          # kube-scheduler-service
+systemctl status etcd                    # etcd-service
+```
+
+**Components config**
+
+````bash
+# Check kubelet configuration
+cat /var/lib/kubelet/config.yaml # kubelet-config
+systemctl status kubelet         # kubelet-service
+
+# Check etcd data directory
+ls -la /var/lib/etcd/   # etcd-data
+
+# View service logs with journalctl
+journalctl -u kubelet -l         # kubelet-service-logs
+journalctl -u kube-apiserver -l  # kube-apiserver-service-logs
+journalctl -u etcd -l            # etcd-service-logs
+
+# Check API server admission controllers
+kubectl exec -n kube-system kube-apiserver-controlplane -- kube-apiserver -h | grep enable-admission-plugins # admission-controllers
+
+# View current API server process arguments
+ps aux | grep kube-apiserver   # kube-apiserver-process```
+
+# Check certificates
+ls -la /etc/kubernetes/pki/                                     # certificates
+openssl x509 -in /etc/kubernetes/pki/apiserver.crt -text -noout # apiserver-certificate
+openssl x509 -in /etc/kubernetes/pki/ca.crt -text -noout        # ca-certificate
+````
+
+#### Dataplane Discovery
+
+```bash
+# Get all worker nodes
+kubectl get nodes -o wide --selector='!node-role.kubernetes.io/control-plane'  # worker-nodes
+
+# Get kubelet configuration on worker nodes
+cat /var/lib/kubelet/config.yaml                    # kubelet-config
+systemctl status kubelet                            # kubelet-service
+systemctl cat kubelet                               # kubelet-service-unit
+
+# Get kube-proxy pods on worker nodes
+kubectl get pods -n kube-system -l k8s-app=kube-proxy                    # kube-proxy-pods
+kubectl describe pod -n kube-system -l k8s-app=kube-proxy                # kube-proxy-pod-config
+kubectl logs -n kube-system -l k8s-app=kube-proxy                        # kube-proxy-logs
+
+# Get CNI plugin configuration
+ls -la /etc/cni/net.d/                              # cni-config-files
+cat /etc/cni/net.d/*.conf                           # cni-config
+ls -la /opt/cni/bin/                                # cni-plugin-binaries
+
+# Get CNI plugin pods (example for common CNI plugins)
+kubectl get pods -n kube-system -l k8s-app=calico-node           # calico-pods
+kubectl get pods -n kube-system -l name=weave-net                # weave-pods
+kubectl get pods -n kube-system -l app=flannel                   # flannel-pods
+kubectl describe pods -n kube-system -l k8s-app=calico-node      # calico-pod-config
+kubectl logs -n kube-system -l k8s-app=calico-node               # calico-logs
+
+# Check container runtime
+systemctl status containerd                         # containerd-service
+systemctl status docker                             # docker-service
+crictl info                                         # container-runtime-info
+crictl ps                                           # running-containers
+crictl pods                                         # running-pods
+
+# View kubelet logs
+journalctl -u kubelet -l                            # kubelet-service-logs
+journalctl -u kubelet --since "1 hour ago"          # kubelet-recent-logs
+
+# Check kubelet certificates
+ls -la /var/lib/kubelet/pki/                                        # kubelet-certificates
+openssl x509 -in /var/lib/kubelet/pki/kubelet-client-current.pem -text -noout  # kubelet-client-cert
+openssl x509 -in /var/lib/kubelet/pki/kubelet.crt -text -noout                 # kubelet-server-cert
+
+# View kubelet process arguments
+ps aux | grep kubelet                               # kubelet-process
+
+# Check node resources
+kubectl top node                                    # node-resource-usage
+kubectl describe node <node-name>                   # node-details
+
+# Check network interfaces on worker node
+ip addr show                                        # network-interfaces
+ip route show                                       # routing-table
+iptables -L -n -v                                   # iptables-rules
+ipvsadm -ln                                         # ipvs-rules
+
+# Check pod networking
+kubectl get pods -o wide --all-namespaces           # all-pods-with-ips
+kubectl exec -it <pod-name> -- ip addr              # pod-network-interfaces
+kubectl exec -it <pod-name> -- ip route             # pod-routing-table
+
+# Check storage on worker node
+ls -la /var/lib/kubelet/pods/                       # pod-volumes
+df -h                                               # disk-usage
+mount | grep kubelet                                # kubelet-mounts
+```
 
 ### Component and Node Management
 
@@ -330,25 +489,48 @@ kubectl node drain <node-name>       # evict pods and mark node as unschedulable
 
 **upgrade commands**
 
+**also see:**
+
+- [kubernetes.io: Upgrading kubeadm clusters](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/)
+- [kubernetes.io: Upgrading Linux nodes](https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/upgrading-linux-nodes/)
+
 ```bash
-### kubeadm/kubelet upgrade (controlplane+node) -- upgrade kubeadm (apt)
+### 1. kubeadm/kubelet upgrade (controlplane+node) -- upgrade kubeadm (apt)
 
-vim /etc/apt/sources.list
-vim /etc/apt/sources.list.d/kubernetes.list
+# 1.1. kubeadm upgrade (controlplane+node) -- upgrade kubeadm (apt)
+
+ll /etc/apt/keyrings \
+  /etc/apt/sources.list \
+  /etc/apt/sources.list.d/kubernetes.list
+
+
+export kube_version=v1.37
+curl -fsSL https://pkgs.k8s.io/core:/stable:/${kube_version}/deb/Release.key \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/${kube_version}/deb/ /" \
+  | sudo tee /etc/apt/sources.list.d/kubernetes.list
+
+ll /etc/apt/keyrings \
+  /etc/apt/sources.list \
+  /etc/apt/sources.list.d/kubernetes.list
+
 apt update
-apt-cache madison kubeadm/kubelet
-apt-get install kubeadm/kubelet=1.35.4-1.1
+apt-cache madison kubelet
+apt-get install kubelet=<version>
+apt-cache madison kubeadm
+apt-get install kubeadm=<version>
 
-# restart kubelet to pick up new version
+kubeadm version
+
+# 1.1. kubeadm upgrade (controlplane+node) -- upgrade kubeadm (dnf)
+dnf update kubeadm=<version>    # upgrade kubeadm on control plane node
+
+# 1.2. restart kubelet to pick up new version
 systemctl daemon-reload   # for: kubelet
 systemctl restart kubelet # for: kubelet
 
-# kubeadm upgrade (controlplane+node) -- upgrade kubeadm (dnf)
-dnf update kubeadm=<version>    # upgrade kubeadm on control plane node
+### 2. controlplane node(s) upgrade
 
-### controlplane node(s) upgrade
-
-kubectl cordon controlplane
 kubectl cordon controlplane     # if: controlplane is schedulable
 # update kubeadm: see above
 # update kubelet: see above
@@ -360,7 +542,7 @@ kubectl uncordon controlplane
 
 kubectl cordon <node-name>    # on: controlplane
 kubectl drain <node-name>     # on: controlplane
-# update kubelet: see above   # on: node
+
 # update kubelet: see above   # on: node
 kubeadm upgrade node          # on: node
 # or run upgrade cmd below:
@@ -753,50 +935,7 @@ implementation steps:
 
 4. **run setup script**
    `./autoscaler/vertical-pod-autoscaler/hack/vpa-up.sh`
-
-   _script output:_
-
-   ```
-   HEAD is now at 9196162ba Update VPA default version to 1.6.0
-   customresourcedefinition.apiextensions.k8s.io/verticalpodautoscalercheckpoints.autoscaling.k8s.io configured
-   customresourcedefinition.apiextensions.k8s.io/verticalpodautoscalers.autoscaling.k8s.io configured
-   clusterrole.rbac.authorization.k8s.io/system:metrics-reader unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-actor configured
-   clusterrole.rbac.authorization.k8s.io/system:vpa-status-actor unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-checkpoint-actor unchanged
-   clusterrole.rbac.authorization.k8s.io/system:evictioner unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-updater-in-place created
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-updater-in-place-binding created
-   clusterrolebinding.rbac.authorization.k8s.io/system:metrics-reader unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-actor unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-status-actor unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-checkpoint-actor unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-target-reader unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-target-reader-binding unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-evictioner-binding unchanged
-   serviceaccount/vpa-admission-controller unchanged
-   serviceaccount/vpa-recommender unchanged
-   serviceaccount/vpa-updater unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-admission-controller configured
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-admission-controller unchanged
-   clusterrole.rbac.authorization.k8s.io/system:vpa-status-reader unchanged
-   clusterrolebinding.rbac.authorization.k8s.io/system:vpa-status-reader-binding unchanged
-   role.rbac.authorization.k8s.io/system:leader-locking-vpa-updater created
-   rolebinding.rbac.authorization.k8s.io/system:leader-locking-vpa-updater created
-   role.rbac.authorization.k8s.io/system:leader-locking-vpa-recommender created
-   rolebinding.rbac.authorization.k8s.io/system:leader-locking-vpa-recommender created
-   deployment.apps/vpa-updater created
-   deployment.apps/vpa-recommender created
-   Generating certs for the VPA Admission Controller in /tmp/vpa-certs.
-   Certificate request self-signature ok
-   subject=CN = vpa-webhook.kube-system.svc
-   Uploading certs to the cluster.
-   secret/vpa-tls-certs created
-   Deleting /tmp/vpa-certs.
-   service/vpa-webhook created
-   deployment.apps/vpa-admission-controller created
-   service/vpa-webhook unchanged
-   ```
+    see: [vpa-up_script_output.log](labs/vpa_vertical-pod-autoscaler/vpa-up_script_output.log)
 
 ## Networking
 
@@ -1218,6 +1357,14 @@ kubectl get nodes -o=jsonpath='{.items[*].metadata.name} {"\n"} {.items[*].statu
 kubectl get nodes -o=jsonpath='{range.items[*]} {.metadata.name} {"\t"} {.status.capacity.cpu} {"\n"} {end}'
 kubectl get nodes -o=custom-columns=NODE:.metadata.name,CPU:.status.capacity.cpu --sort-by=.status.capacity.cpu
 
+# Print the names of all deploys in the admin2406 namespace in the following format:
+# DEPLOYMENT   CONTAINER_IMAGE   READY_REPLICAS   NAMESPACE
+# <deployment name>   <container image used>   <ready replica count>   <Namespace>
+# The data is  sorted by the increasing order of the deployment name
+
+kubectl get deployments -n admin2406 \
+  --sort-by=.metadata.name \
+  -o 'custom-columns=DEPLOYMENT:.metadata.name,CONTAINER_IMAGE:.spec.template.spec.containers[*].image,READY_REPLICAS:.status.readyReplicas,NAMESPACE:.metadata.namespace'
 ```
 
 get service url
