@@ -1,0 +1,54 @@
+cat <<EOF >> ~/.bashrc
+
+# kubectl aliases
+alias k="kubectl"
+alias kapi="kubectl api-resources"
+alias kexp="kubectl explain"
+alias ksetns="kubectl config set-context --current --namespace"
+
+alias kn="kubectl -n"
+alias kdsc="kubectl describe"
+alias kdscn="kubectl describe -n"
+alias klogs="kubectl logs"
+alias klogsn="kubectl logs -n"
+alias kg="kubectl get"
+alias kga="kubectl get -A"
+alias kgn="kubectl get -n"
+alias kgy="kubectl get -o yaml"
+alias kgya="kubectl get -o yaml -A"
+alias kgyn="kubectl get -o yaml -n"
+alias kgw="kubectl get -o wide"
+alias kgwa="kubectl get -o wide -A"
+alias kgwn="kubectl get -o wide -n"
+
+alias kr="kubectl run"
+alias krdr="kubectl run --dry-run=client"
+alias krdry="kubectl run --dry-run=client -o yaml"
+
+alias kcr="kubectl create"
+alias kcrdr="kubectl create --dry-run=client"
+alias kcrdry="kubectl create --dry-run=client -o yaml"
+alias kcrf="kubectl create -f"
+alias kappf="kubectl apply -f"
+
+alias kex="kubectl exec"
+alias kexit="kubectl exec -it"
+alias kscr="kubectl scale --replicas"
+
+alias kctx="kubectx"
+alias kctx-="kubectx -"
+alias kns="kubens"
+alias kns-="kubens -"
+
+alias kadm="kubeadm"
+# source <(kubeadm completion bash)
+
+# grep aliases
+alias grp="grep"
+alias grpi="grep -i"
+alias grpie="grep -iE"
+alias grprni="grep -Rni"
+alias grprnie="grep -RniE"
+
+EOF
+exec $BASH
